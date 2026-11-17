@@ -116,7 +116,9 @@ def extract(n):
     r["generation"] = gen
     avail_all = n.get_switchable_as_dense("Generator", "p_max_pu").mul(n.generators.p_nom_opt)
     curt = (avail_all - p.reindex(columns=avail_all.columns, fill_value=0)).clip(lower=0)
-    r["curtailment"] = curt.mul(w, axis=0).sum().groupby(n.generators.carrier).sum() / 1e3
+    # only wind and solar (gas/oil "generators" have unlimited capacity and would distort this)
+    re = ["onwind", "offwind-ac", "offwind-dc", "offwind-float", "solar", "solar-hsat", "solar rooftop"] + VIPV_CARRIERS
+    r["curtailment"] = (curt.mul(w, axis=0).sum().groupby(n.generators.carrier).sum() / 1e3).reindex(re).dropna()
 
     # distribution grid: flow from high to low voltage (the "grid" seen by EV chargers)
     dist = n.links.index[n.links.carrier == "electricity distribution grid"]
@@ -308,5 +310,83 @@ ax.set_ylabel("Flow to low voltage [GW]")
 ax.set_title("Distribution grid load (average day)")
 ax.legend()
 save(fig, "06_distribution_grid_average_day")
+
+# ===========================================================================
+# PLOTS 7-10: what actually happens per fleet - both runs on the same axes
+#   dashed = no VIPV, solid = VIPV, gold area = VIPV used
+# ===========================================================================
+def draw_fleet(ax, db, dv, fleet, soc=False):
+    """One panel for one fleet: driving, charging, V2G and VIPV, no VIPV vs VIPV."""
+    color = FLEET_COLORS[fleet]
+    ax.fill_between(dv.index, dv.vipv_used, color="gold", alpha=0.5, label="VIPV used")
+    ax.plot(dv.index, dv.driving, color="black", lw=1.2, label="driving demand")
+    ax.plot(db.index, db.charging, color=color, ls="--", lw=1, label="grid charging - no VIPV")
+    ax.plot(dv.index, dv.charging, color=color, lw=1.5, label="grid charging - VIPV")
+    if FLEETS[fleet]["v2g"]:
+        ax.plot(db.index, -db.v2g, color="tab:red", ls="--", lw=1, label="V2G (neg.) - no VIPV")
+        ax.plot(dv.index, -dv.v2g, color="tab:red", lw=1.5, label="V2G (neg.) - VIPV")
+    ax.axhline(0, color="grey", lw=0.5)
+    ax.set_ylabel("Power [MW]")
+    lines, names = ax.get_legend_handles_labels()
+    if soc:
+        ax2 = ax.twinx()
+        ax2.plot(db.index, db.soc, color="grey", ls="--", lw=0.8, label="SoC - no VIPV")
+        ax2.plot(dv.index, dv.soc, color="grey", lw=1, label="SoC - VIPV")
+        ax2.set_ylim(0, 100)
+        ax2.set_ylabel("SoC [%]")
+        lines += ax2.get_legend_handles_labels()[0]
+        names += ax2.get_legend_handles_labels()[1]
+    ax.legend(lines, names, fontsize=6.5, loc="upper left", ncol=4)
+
+
+local = {
+    label: {f: to_local(df) for f, df in r["fleets"].items()} for label, r in res.items()
+}
+lb, lv = local["No VIPV"], local["VIPV"]
+
+# PLOT 7 - Average day, one panel per fleet (2 x 2)
+fig, axes = plt.subplots(2, 2, figsize=(14, 8))
+for ax, fleet in zip(axes.flat, fleets):
+    db = lb[fleet].groupby(lb[fleet].index.hour).mean()
+    dv = lv[fleet].groupby(lv[fleet].index.hour).mean()
+    draw_fleet(ax, db, dv, fleet)
+    ax.set_xticks(range(0, 24, 2))
+    ax.set_xlabel("Hour of day (local time)")
+    ax.set_title(f"{fleet}: average day")
+for ax in list(axes.flat)[len(fleets):]:
+    ax.axis("off")
+fig.suptitle("Driving, grid charging, V2G and VIPV per fleet (dashed = no VIPV, solid = VIPV)")
+save(fig, "07_fleets_average_day")
+
+# PLOT 8 - One week per fleet, with state of charge
+fig, axes = plt.subplots(len(fleets), 1, figsize=(14, 3.4 * len(fleets)), sharex=True)
+for ax, fleet in zip(axes, fleets):
+    draw_fleet(ax, lb[fleet].loc[week], lv[fleet].loc[week], fleet, soc=True)
+    ax.set_title(f"{fleet}: one week")
+axes[-1].set_xlabel("Date (Danish local time)")
+save(fig, "08_fleets_week")
+
+# PLOT 9 - Full month per fleet (no SoC, to keep it readable)
+fig, axes = plt.subplots(len(fleets), 1, figsize=(16, 3.2 * len(fleets)), sharex=True)
+for ax, fleet in zip(axes, fleets):
+    draw_fleet(ax, lb[fleet], lv[fleet], fleet)
+    ax.set_title(f"{fleet}: full modelled period")
+axes[-1].set_xlabel("Date (Danish local time)")
+save(fig, "09_fleets_month")
+
+# PLOT 10 - State of charge per fleet, full month (2 x 2)
+fig, axes = plt.subplots(2, 2, figsize=(14, 7), sharex=True, sharey=True)
+for ax, fleet in zip(axes.flat, fleets):
+    ax.plot(lb[fleet].index, lb[fleet].soc, color=RUN_COLORS["No VIPV"], lw=1, label="no VIPV")
+    ax.plot(lv[fleet].index, lv[fleet].soc, color=RUN_COLORS["VIPV"], lw=1, label="VIPV")
+    ax.set_ylim(0, 100)
+    ax.set_title(f"{fleet}: state of charge")
+    ax.legend(fontsize=8)
+for ax in axes[:, 0]:
+    ax.set_ylabel("SoC [%]")
+for ax in list(axes.flat)[len(fleets):]:
+    ax.axis("off")
+fig.autofmt_xdate()
+save(fig, "10_soc_per_fleet_month")
 
 print(f"\nDone! Open: {OUT_DIR}")
