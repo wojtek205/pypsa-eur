@@ -1,0 +1,16 @@
+# Separate fleets WITH their own driving profiles (BASt traffic counts per vehicle type).
+# Run:  --configfile config/config.dk-base-2030-jun.yaml config/config.dk-hd-base-2030-jun.yaml config/config.dk-hd-traffic-2030-jun.yaml
+
+run:
+  name: "dk-hd-traffic-2030-jun"
+
+sector:
+  heavy_transport:
+    profiles_folder: data/mobility_profiles_interim   # BASt weekly profiles, from PyPSA-Eur PR #2278
+    car_traffic_profile: pkw       # cars: passenger-car traffic instead of all vehicles (kfz)
+    van:
+      traffic_profile: lfw         # light goods vehicles
+    bus:
+      traffic_profile: bus         # buses and coaches
+    truck:
+      traffic_profile: lkw         # heavy goods vehicles

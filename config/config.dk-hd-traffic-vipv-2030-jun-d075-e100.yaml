@@ -1,0 +1,5 @@
+# Own driving profiles per fleet + VIPV. This file only sets the run name (put it LAST).
+# Run:  --configfile config/config.dk-base-2030-jun.yaml config/config.dk-hd-base-2030-jun.yaml config/config.dk-hd-traffic-2030-jun.yaml config/config.dk-hd-vipv-2030-jun-d075-e100.yaml config/config.dk-hd-traffic-vipv-2030-jun-d075-e100.yaml
+
+run:
+  name: "dk-hd-traffic-vipv-2030-jun-d075-e100"

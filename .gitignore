@@ -100,3 +100,5 @@ doc/img/intro-workflow.svg
 # pixi environments
 .pixi/*
 !.pixi/config.toml
+
+!/data/mobility_profiles_interim/
