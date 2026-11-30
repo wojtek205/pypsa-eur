@@ -10,3 +10,7 @@ solving:
     name: gurobi
     options: gurobi-default
   mem_mb: 32000
+  
+  options:
+    model_kwargs:
+      solver_dir: "/scratch"
