@@ -1,0 +1,12 @@
+run:
+  name: "dk-hd-traffic-2030-fy"
+
+snapshots:
+  start: "2013-01-01"
+  end: "2014-01-01"
+
+solving:
+  solver:
+    name: gurobi
+    options: gurobi-default
+  mem_mb: 32000
