@@ -1,0 +1,5 @@
+fleet (GWh)	old (car curve)	new (own profile)	difference [%]
+car	135.0	135.0	0.0
+van	32.59	32.59	0.0
+bus	19.85	19.85	0.0
+truck	48.1	48.1	0.0
