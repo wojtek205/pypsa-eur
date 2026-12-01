@@ -9,8 +9,10 @@ solving:
   solver:
     name: gurobi
     options: gurobi-default
+  solver_options:
+    gurobi-default:
+      threads: 16
   mem_mb: 32000
-
   options:
     model_kwargs:
       solver_dir: "/scratch"
