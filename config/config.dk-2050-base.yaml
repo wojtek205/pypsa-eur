@@ -1,0 +1,46 @@
+# Assumptions (standard unless the run name says otherwise):
+#   full year 2013 weather, hourly | own BASt driving profiles per fleet
+#   VIPV: car 0.4, van 1.0, bus 4.0, truck 5.0 kW | derating 0.75 | conversion efficiency 1.0
+#   depot charging 19-06 (90 % / 20 %) | all chargers on LV bus (variant A)
+
+# DK 2050, full decarbonisation, full year, own driving profiles, NO VIPV
+# Layers: dk-base-2030-jun + dk-hd-base-2030-jun + dk-hd-traffic-2030-jun + THIS FILE
+
+run:
+  name: "dk-2050-base"
+
+planning_horizons: 2050
+
+sector:
+  land_transport_electric_share:
+    2050: 1.0
+  land_transport_ice_share:
+    2050: 0.0
+  land_transport_fuel_cell_share:
+    2050: 0.0
+
+  heavy_transport:
+    bus:
+      charging: traffic
+      avail_max: 0.51
+      avail_mean: 0.37
+    truck:
+      charging: traffic
+      avail_max: 0.94
+      avail_mean: 0.61
+
+snapshots:
+  start: "2013-01-01"
+  end: "2014-01-01"
+
+solving:
+  solver:
+    name: gurobi
+    options: gurobi-default
+  solver_options:
+    gurobi-default:
+      threads: 16
+  mem_mb: 32000
+  options:
+    model_kwargs:
+      solver_dir: "/scratch"
