@@ -4,7 +4,7 @@ Compares the full-year baseline (own driving profiles per fleet, no VIPV)
 with the same model + VIPV.
 
 Save as:  pypsa-eur/analysis/compare_vipv_fullyear.py
-Run with: pixi run python analysis/compare_vipv_fullyear.py
+Run with: pixi run python analysis/compare_vipv_fullyear.py <base run> <vipv run>
 
 Output: results/vipv_impact_<base>_vs_<vipv>/
   tables: CSV + tab-separated TXT (paste into Excel -> PowerPoint)
@@ -17,6 +17,8 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import sys
+
 import matplotlib.pyplot as plt
 import pandas as pd
 import pypsa
@@ -26,6 +28,9 @@ import pypsa
 # ---------------------------------------------------------------------------
 BASE = "dk-hd-traffic-2030-fy"  # full year, own driving profiles, no VIPV
 VIPV = "dk-hd-traffic-vipv-2030-fy-d075-e100"  # same + VIPV
+# or give both on the command line:  python analysis/compare_vipv_fullyear.py dk-2050-base dk-2050-vipv
+if len(sys.argv) == 3:
+    BASE, VIPV = sys.argv[1], sys.argv[2]
 OUT_DIR = Path("results") / f"vipv_impact_{BASE}_vs_{VIPV}"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 TIMEZONE = "Europe/Copenhagen"
@@ -69,6 +74,31 @@ def to_local(obj):
 
 def cols(df, index):
     return [c for c in index if c in df.columns]
+
+
+def grid_flow(n):
+    """Net HV -> LV flow and real capacity of the distribution grid.
+    PyPSA-Eur splits this bidirectional, lossy link into a forward link and a '-reversed'
+    copy with the same capacity, so capacity must be counted once and flows netted."""
+    dist = n.links.index[n.links.carrier == "electricity distribution grid"]
+    fwd = dist[~dist.str.endswith("-reversed")]
+    rev = dist[dist.str.endswith("-reversed")]
+    flow = n.links_t.p0[cols(n.links_t.p0, fwd)].sum(axis=1) - n.links_t.p0[cols(n.links_t.p0, rev)].sum(axis=1)
+    return flow, n.links.loc[fwd, "p_nom_opt"].sum()
+
+
+def electricity_use(n, links):
+    """Electricity drawn by links (MW), read at whichever port connects to an electricity bus."""
+    elec_buses = n.buses.index[n.buses.carrier.isin(["AC", "low voltage"])]
+    total = pd.Series(0.0, index=n.snapshots)
+    for i in range(5):
+        bus_col, p_name = f"bus{i}", f"p{i}"
+        if bus_col not in n.links.columns or not hasattr(n.links_t, p_name):
+            continue
+        port = links[n.links.loc[links, bus_col].isin(elec_buses)]
+        p = getattr(n.links_t, p_name)
+        total += p[cols(p, port)].sum(axis=1)
+    return total
 
 
 def load(run):
@@ -116,7 +146,7 @@ def extract(n):
     gens = n.generators[~n.generators.carrier.isin(VIPV_CARRIERS)]
     cap = {
         **(gens.groupby("carrier").p_nom_opt.sum() / 1e3).add_prefix("Generator: ").to_dict(),
-        **(n.links[n.links.p_nom_extendable].groupby("carrier").p_nom_opt.sum() / 1e3).add_prefix("Link: ").to_dict(),
+        **(n.links[n.links.p_nom_extendable & ~n.links.index.str.endswith("-reversed")].groupby("carrier").p_nom_opt.sum() / 1e3).add_prefix("Link: ").to_dict(),
         **(n.stores[n.stores.e_nom_extendable].groupby("carrier").e_nom_opt.sum() / 1e3).add_prefix("Store [GWh]: ").to_dict(),
     }
     r["capacity"] = pd.Series(cap)
@@ -132,9 +162,7 @@ def extract(n):
     r["curtailment"] = (curt.mul(w, axis=0).sum().groupby(n.generators.carrier).sum() / 1e3).reindex(re).dropna()
 
     # distribution grid: flow from high to low voltage (the "grid" seen by EV chargers)
-    dist = n.links.index[n.links.carrier == "electricity distribution grid"]
-    r["dist_flow"] = n.links_t.p0[cols(n.links_t.p0, dist)].sum(axis=1)
-    r["dist_cap"] = n.links.loc[dist, "p_nom_opt"].sum()
+    r["dist_flow"], r["dist_cap"] = grid_flow(n)
     return r
 
 
