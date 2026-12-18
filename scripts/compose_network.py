@@ -87,6 +87,14 @@ if __name__ == "__main__":
         add_heavy_transport(n, inputs, params.sector, current_horizon)
         add_vipv(n, params.sector)
 
+        # Thesis: small cost on V2G (car "V2G" + "van V2G") as a tie-breaker, so the
+        # optimiser does not do V2G when it earns nothing (zero-price hours).
+        v2g_cost = params.sector.get("v2g_marginal_cost", 0.0)
+        if v2g_cost:
+            v2g = n.links.index[n.links.carrier.str.endswith("V2G")]
+            n.links.loc[v2g, "marginal_cost"] = v2g_cost
+            logger.info(f"V2G marginal cost set to {v2g_cost} EUR/MWh on {len(v2g)} links")
+
     apply_temporal_aggregation(n, inputs, params)
 
     renewable_carriers = sorted(

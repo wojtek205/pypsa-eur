@@ -13,7 +13,7 @@ Output:   results/vipv_deep_dive/   (PNG plots + tables as CSV and tab-separated
   C  Note 3: why the distribution grid peak does not drop        (table C, plots C1-C2)
   D  Note 4: winter + summer weeks - charging vs price, wind,
              solar and heat demand                                (plots D1-D4)
-  E  Note 5: vans and V2G - duration curves and time shares      (table E, plots E1-E2)
+  E  Note 5: vans and V2G - duration curves                      (table E, plot E1; states: v2g_check.py)
 All times in Danish local time. Energies use snapshot weightings.
 """
 
@@ -421,9 +421,10 @@ for run, r in [("base", b), ("VIPV", v)]:
             "Battery (flexible) [MWh]": battery,
             "Hours to fill battery at full power [h]": battery / charger if charger else np.nan,
             "Avg. plugged-in share [%]": 100 * (f["charge_limit"] / charger).mean(),
-            "Hours charging [%]": 100 * charging.mean(),
-            "Hours with V2G [%]": 100 * v2g.mean(),
-            "Hours plugged in but idle [%]": 100 * (~charging & ~v2g).mean(),
+            "Hours charging, fleet total [%]": 100 * charging.mean(),
+            "Hours with V2G, fleet total [%]": 100 * v2g.mean(),
+            "Hours with charging AND V2G, fleet total [%]": 100 * (charging & v2g).mean(),
+            "Hours idle, fleet total [%]": 100 * (~charging & ~v2g).mean(),
             "Avg. charging when charging [% of charger]": 100 * (f["charging"][charging] / charger).mean(),
             "V2G energy [GWh]": energy(f["v2g"], r),
             "Mean SoC [%]": f["soc"].mean(),
@@ -454,24 +455,7 @@ for ax, title, ylabel in [
     ax.grid(alpha=0.3)
 save(fig, f"E1_car_van_duration_curves_{DETAIL_YEAR}")
 
-# E2: share of hours per state, per month (vans, VIPV run vs base)
-fig, axes = plt.subplots(1, 2, figsize=(14, 4), sharey=True)
-for ax, run in zip(axes, ["base", "VIPV"]):
-    if ("van", run) not in curves:
-        continue
-    f = curves[("van", run)]
-    eps = 1e-3 * f.attrs["charger_mw"]
-    states = pd.DataFrame({
-        "charging": f["charging"] > eps,
-        "V2G": f["v2g"] > eps,
-    })
-    states["idle"] = ~states["charging"] & ~states["V2G"]
-    monthly = states.groupby(states.index.month).mean() * 100
-    monthly.plot.bar(stacked=True, ax=ax, color=["tab:cyan", "tab:red", "lightgrey"], width=0.8)
-    ax.set_xticklabels(list("JFMAMJJASOND"), rotation=0)
-    ax.set_title(f"Vans ({run}): share of hours per state")
-    ax.set_xlabel("Month")
-axes[0].set_ylabel("% of hours")
-save(fig, f"E2_van_states_per_month_{DETAIL_YEAR}")
+# E2 (states per month) moved to analysis/v2g_check.py: it now works per node and per
+# exclusive state, so the bars always add up to 100 %.
 
 print(f"\nDone! Open: {OUT}")
