@@ -1,0 +1,16 @@
+# DK 2050 VIPV - grid connection variant C: buses + trucks: chargers directly on the high-voltage bus (no distribution grid)
+# Layers: same as dk-2050-vipv + config.dk-2050-vipv.yaml + THIS FILE (last)
+# New standard from here: V2G marginal cost 1 EUR/MWh (tie-breaker, see compose_network.py)
+
+run:
+  name: "dk-2050-vipv-lvC"
+
+sector:
+  v2g_marginal_cost: 1.0
+  heavy_transport:
+    van:
+      connection: lv        # vans charge at home/street like cars
+    bus:
+      connection: hv
+    truck:
+      connection: hv

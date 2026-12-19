@@ -76,7 +76,7 @@ GROUPS = [
     ("truck charging", "#9467bd", ["truck charger"], None),
     ("heat pumps & heaters", "#e377c2", [], r"heat pump|resistive heater"),
     ("electrolysis", "#ff29d9", [], r"Electrolysis"),
-    ("grid losses", "#bbbbbb", ["electricity distribution grid", "DC", "AC"], None),
+    ("grid losses", "#bbbbbb", ["electricity distribution grid", "DC", "AC"], r"grid connection$"),
 ]
 COLORS = {g[0]: g[1] for g in GROUPS} | {"other": "#7f7f7f"}
 ORDER = [g[0] for g in GROUPS] + ["other"]
@@ -125,7 +125,9 @@ def by_carrier(p, carriers):
 
 def balance_by_carrier(n):
     """MW into (+) and out of (-) all electricity buses, one column per carrier."""
-    elec = set(n.buses.index[n.buses.carrier.isin(ELEC_BUS_CARRIERS)])
+    # + own grid connection buses of fleets (variant B), so their losses show as grid losses
+    is_elec = n.buses.carrier.isin(ELEC_BUS_CARRIERS) | n.buses.carrier.str.endswith("grid connection")
+    elec = set(n.buses.index[is_elec])
     parts = []
 
     # one-port components: generators, storage units, stores (+ = into the bus), loads (- )

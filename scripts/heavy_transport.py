@@ -36,6 +36,9 @@ Charging types (config: charging):
   "traffic" -> plugged-in share follows the fleet's own traffic profile, as in PR #2278:
                avail = avail_max - (avail_max - avail_mean) x (traffic - min) / (mean - min)
 
+Grid connection (config: connection), see connection_bus():
+  "lv" (A, default) | "dedicated" (B, own costed + lossy connection) | "hv" (C, high voltage)
+
 Config (sector: heavy_transport:), see config.dk-hd-base-2030-jun.yaml
 """
 
@@ -101,6 +104,71 @@ def reshape(demand, ratio, weights):
     """Swap the hourly shape of a demand series, keeping its energy in the modelled period."""
     new = demand * ratio
     return new * (demand.mul(weights).sum() / new.mul(weights).sum())
+
+
+def connection_bus(n, fleet, fcfg, node, lv_bus, v2g_p_nom):
+    """Where the fleet's chargers (and V2G) connect to the grid - config `connection:`
+
+      "lv"        (variant A, default) low-voltage bus, shares the distribution grid with
+                  households, heat pumps and cars; no extra cost
+      "dedicated" (variant B) own grid connection from the high-voltage bus, sized by the
+                  model for this fleet alone, with its own cost and losses (default: same
+                  cost per MW and efficiency as the distribution grid)
+      "hv"        (variant C) directly on the high-voltage bus: no distribution grid,
+                  no cost, no losses (large depots / charging hubs on their own substation)
+    """
+    connection = fcfg.get("connection", "lv")
+    if connection == "lv":
+        return lv_bus
+    hv_bus = n.buses.at[lv_bus, "location"]  # the node's high-voltage (AC) bus
+    if connection == "hv":
+        return hv_bus
+    if connection != "dedicated":
+        raise ValueError(f"{fleet}: connection must be 'lv', 'dedicated' or 'hv', not {connection!r}")
+
+    dist = n.links[
+        (n.links.carrier == "electricity distribution grid")
+        & (n.links.bus0 == hv_bus)
+        & ~n.links.index.str.endswith("-reversed")
+    ]
+    ref = dist.iloc[0] if len(dist) else None
+    capital_cost = fcfg.get("connection_capital_cost", ref.capital_cost if ref is not None else 0.0)
+    efficiency = fcfg.get("connection_efficiency", ref.efficiency if ref is not None else 1.0)
+    lifetime = ref.lifetime if ref is not None else 40.0
+
+    carrier = f"{fleet} grid connection"
+    if carrier not in n.carriers.index:
+        n.add("Carrier", carrier)
+    bus = f"{hv_bus} {carrier}"
+    n.add("Bus", bus, location=hv_bus, carrier=carrier, unit="MWh_el")
+    n.add(
+        "Link",
+        bus,
+        bus0=hv_bus,
+        bus1=bus,
+        carrier=carrier,
+        p_nom_extendable=True,  # sized by the model = the fleet's own peak
+        capital_cost=capital_cost,
+        efficiency=efficiency,
+        lifetime=lifetime,
+    )
+    if v2g_p_nom:  # way back for V2G, same losses, no extra cost (cable already paid)
+        n.add(
+            "Link",
+            f"{bus}-reversed",
+            bus0=bus,
+            bus1=hv_bus,
+            carrier=carrier,
+            p_nom=v2g_p_nom,
+            efficiency=efficiency,
+        )
+    if "reversed" in n.links.columns:  # keep solve_network's bidirectional-link check happy
+        n.links.loc[n.links.carrier == carrier, "reversed"] = False
+    logger.info(
+        f"{fleet} at {hv_bus}: own grid connection, {capital_cost:,.0f} EUR/MW/yr, "
+        f"efficiency {efficiency:.3f}"
+    )
+    return bus
 
 
 def add_heavy_transport(n, inputs, sector_options, current_horizon):
@@ -205,6 +273,10 @@ def add_heavy_transport(n, inputs, sector_options, current_horizon):
                 fleet_demand = reshape(fleet_demand, ratio, weights)
             ev_bus = f"{node} {fleet} EV battery"
             p_charger = n_vehicles[node] * fcfg["charger_kw"] / 1e3  # kW -> MW
+            v2g_p_nom = p_charger * flex_share if fcfg.get("v2g", False) else 0.0
+            grid_bus = connection_bus(
+                n, fleet, fcfg, node, car_chargers.at[charger_at[node], "bus0"], v2g_p_nom
+            )
 
             if charging == "car":  # same plug-in profile and morning SoC rule as cars
                 avail = car_avail[charger_at[node]]
@@ -227,7 +299,7 @@ def add_heavy_transport(n, inputs, sector_options, current_horizon):
             n.add(
                 "Link",
                 f"{node} {fleet} charger",
-                bus0=car_chargers.at[charger_at[node], "bus0"],  # same LV bus as cars
+                bus0=grid_bus,  # LV (A), own connection (B) or HV (C)
                 bus1=ev_bus,
                 carrier=carriers["charger"],
                 p_nom=p_charger,
@@ -249,9 +321,9 @@ def add_heavy_transport(n, inputs, sector_options, current_horizon):
                     "Link",
                     f"{node} {fleet} V2G",
                     bus0=ev_bus,
-                    bus1=car_chargers.at[charger_at[node], "bus0"],
+                    bus1=grid_bus,
                     carrier=carriers["v2g"],
-                    p_nom=p_charger * flex_share,
+                    p_nom=v2g_p_nom,
                     p_max_pu=avail,
                     efficiency=sector_options["bev_charge_efficiency"],
                     lifetime=1,
@@ -268,6 +340,7 @@ def add_heavy_transport(n, inputs, sector_options, current_horizon):
             f"{100 * share.mean():.1f}% of land transport demand, "
             f"profile={profile_name or 'kfz (as cars)'}, "
             f"charging={charging}, V2G={fcfg.get('v2g', False)}, "
+            f"connection={fcfg.get('connection', 'lv')}, "
             f"{n_vehicles.sum() * fcfg['charger_kw'] / 1e3:,.0f} MW chargers, "
             f"{n_vehicles.sum() * fcfg['battery_kwh'] / 1e3 * flex_share:,.0f} MWh batteries, "
             f"{energy_period / 1e3:,.1f} GWh demand in modelled period"

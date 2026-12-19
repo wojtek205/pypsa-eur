@@ -1,0 +1,16 @@
+# DK 2050 BASE - grid connection variant B: buses + trucks: own grid connection from high voltage, own cost and 3 % losses
+# Layers: same as dk-2050-base + config.dk-2050-base.yaml + THIS FILE (last)
+# New standard from here: V2G marginal cost 1 EUR/MWh (tie-breaker, see compose_network.py)
+
+run:
+  name: "dk-2050-base-lvB"
+
+sector:
+  v2g_marginal_cost: 1.0
+  heavy_transport:
+    van:
+      connection: lv        # vans charge at home/street like cars
+    bus:
+      connection: dedicated
+    truck:
+      connection: dedicated
